@@ -1,6 +1,25 @@
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 #[allow(unused_imports)]
 use std::net::TcpListener;
+use std::net::TcpStream;
+
+
+
+
+fn handle_connection(mut stream: TcpStream) {
+    let buf_reader = BufReader::new(&stream);
+    let http_request: Vec<_> = buf_reader
+        .lines()
+        .map(|result| result.unwrap())
+        .take_while(|line| !line.is_empty())
+        .collect();
+
+    println!("Received request: \n\n{}", http_request.join("\n"));
+
+    let response = "HTTP/1.1 200 OK\r\n\r\n";
+    stream.write_all(response.as_bytes()).unwrap();
+}
+
 
 fn main() {
     // You can use print statements as follows for debugging, they'll be visible when running tests.
@@ -13,6 +32,7 @@ fn main() {
         match stream {
             Ok(_stream) => {
                 println!("accepted new connection");
+                handle_connection(_stream);
             }
             Err(e) => {
                 println!("error: {}", e);
@@ -20,16 +40,7 @@ fn main() {
         }
     }
 
-    if let Some(tcp_result) = listener.incoming().next() {
-        match tcp_result {
-            Ok(mut tcp_stream) => {
-                let response = b"HTTP/1.1 200 OK\r\n\r\n"; // as bytes
-                tcp_stream.write(response).unwrap();
-                tcp_stream.flush().unwrap();
-            }
-            Err(e) => {
-                println!("error: {}", e);
-            }
-        }
-    }
+
+
+
 }
