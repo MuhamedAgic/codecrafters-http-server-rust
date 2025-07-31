@@ -183,11 +183,11 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
             response.headers.push((String::from("Content-Type"), String::from("text/plain")));
             response.headers.push((String::from("Content-Length"), path_sections.get(2).unwrap().len().to_string()));
             response.body = path_sections.get(2).unwrap().to_string();
-    // } else if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("User-Agent")) {
-    //     response.headers.push((String::from("Content-Type"), String::from("text/plain")));
-    //     let user_agent_val =  http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
-    //     response.headers.push((String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string()));
-    //     response.body = user_agent_val.unwrap().1.to_string();
+    } else if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("User-Agent")) {
+        response.headers.push((String::from("Content-Type"), String::from("text/plain")));
+        let user_agent_val =  http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
+        response.headers.push((String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string()));
+        response.body = user_agent_val.unwrap().1.to_string();
     } else if path_sections[1] == "files" {
         let args: Vec<String> = env::args().collect();
         if !Path::join(args[2].as_ref(), path_sections[2]).exists() {
