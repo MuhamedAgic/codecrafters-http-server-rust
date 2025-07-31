@@ -193,7 +193,7 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
     Ok(response)
 }
 
-async fn handle_connection(stream: &mut TcpStream) {
+fn handle_connection(stream: &mut TcpStream) {
     let http_request = HttpRequest::from_stream(stream);
     println!("Received request: \n\n {:?}", http_request);
 
@@ -203,8 +203,7 @@ async fn handle_connection(stream: &mut TcpStream) {
 }
 
 
-#[tokio::main]
-async fn main() {
+fn main() {
     // You can use print statements as follows for debugging, they'll be visible when running tests.
     println!("Logs from your program will appear here!!");
 
@@ -215,7 +214,7 @@ async fn main() {
         match stream {
             Ok(mut _stream) => {
                 println!("accepted new connection");
-                handle_connection(&mut _stream).await;
+                std::thread::spawn(move || handle_connection(&mut _stream));
             }
             Err(e) => {
                 println!("error: {}", e);
