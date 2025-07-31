@@ -190,13 +190,13 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
     } else if path_sections[1] == "files" {
         if !Path::new(path_sections[2]).exists() {
             response.status = 404;
+        } else {
+            let file_contents = std::fs::read_to_string(path_sections[2])?;
+            response.headers.push((String::from("Content-Type"), String::from("application/octet-stream")));
+            response.headers.push((String::from("Content-Length"), file_contents.len().to_string()));
+            response.body = file_contents;
         }
-        let file_contents = std::fs::read_to_string(path_sections[2])?;
-        response.headers.push((String::from("Content-Type"), String::from("application/octet-stream")));
-        response.headers.push((String::from("Content-Length"), file_contents.len().to_string()));
-        response.body = file_contents;
-    }
-    else {
+    } else {
         response.status = 404;
     }
 
