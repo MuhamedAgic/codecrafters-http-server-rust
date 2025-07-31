@@ -51,8 +51,8 @@ impl HttpRequest {
             .split_once('/')
             .unwrap();
         
-        let headers_line: Vec<String> = http_request_lines[1]
-            .split("\r\n")
+        let headers_line: Vec<String> = http_request_lines[1..http_request_lines.len()]
+            .iter()
             .map(|s| s.to_string())
             .collect();
         
