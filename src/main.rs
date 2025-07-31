@@ -86,12 +86,12 @@ impl HttpRequest {
 impl std::fmt::Display for HttpRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "{} {} {}/{}\r\n", self.method, self.path, self.protocol, self.protocol_version)?;
-        write!(f, "Headers:\r\n");
+        write!(f, "Headers:\r\n")?;
         for h in self.headers.iter() {
             write!(f, "    {}: {}\r\n", h.0, h.1)?;
         }
-        write!(f, "Body \r\n");
-        write!(f, "{} \r\n", self.body);
+        write!(f, "Body \r\n")?;
+        write!(f, "{} \r\n", self.body)?;
         Ok(())
     }
 }
@@ -151,12 +151,12 @@ impl HttpResponse {
 impl std::fmt::Display for HttpResponse {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "{} {} {}/{}\r\n", self.protocol, self.protocol_version, self.status, self.status_to_str())?;
-        write!(f, "Headers:\r\n");
+        write!(f, "Headers:\r\n")?;
         for h in self.headers.iter() {
             write!(f, "    {}: {}\r\n", h.0, h.1)?;
         }
-        write!(f, "Body \r\n");
-        write!(f, "{} \r\n", self.body);
+        write!(f, "Body \r\n")?;
+        write!(f, "{} \r\n", self.body)?;
         Ok(())
     }
 }
@@ -182,11 +182,11 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
             response.headers.push((String::from("Content-Type"), String::from("text/plain")));
             response.headers.push((String::from("Content-Length"), path_sections.get(2).unwrap().len().to_string()));
             response.body = path_sections.get(2).unwrap().to_string();
-    } else if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("User-Agent")) {
-        response.headers.push((String::from("Content-Type"), String::from("text/plain")));
-        let user_agent_val =  http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
-        response.headers.push((String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string()));
-        response.body = user_agent_val.unwrap().1.to_string();
+    // } else if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("User-Agent")) {
+    //     response.headers.push((String::from("Content-Type"), String::from("text/plain")));
+    //     let user_agent_val =  http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
+    //     response.headers.push((String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string()));
+    //     response.body = user_agent_val.unwrap().1.to_string();
     } else if path_sections[1] == "files" {
         if !Path::new(path_sections[2]).exists() {
             response.status = 404;
