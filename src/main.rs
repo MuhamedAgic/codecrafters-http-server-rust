@@ -1,3 +1,4 @@
+use std::env;
 #[allow(unused_imports)]
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -188,10 +189,11 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
     //     response.headers.push((String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string()));
     //     response.body = user_agent_val.unwrap().1.to_string();
     } else if path_sections[1] == "files" {
-        if !Path::new(path_sections[2]).exists() {
+        let args: Vec<String> = env::args().collect();
+        if !Path::join(args[1].as_ref(), path_sections[2]).exists() {
             response.status = 404;
         } else {
-            let file_contents = std::fs::read_to_string(path_sections[2])?;
+            let file_contents = std::fs::read_to_string(Path::join(args[1].as_ref(), path_sections[2]))?;
             response.headers.push((String::from("Content-Type"), String::from("application/octet-stream")));
             response.headers.push((String::from("Content-Length"), file_contents.len().to_string()));
             response.body = file_contents;
