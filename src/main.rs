@@ -2,6 +2,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::net::TcpStream;
+use std::path::Path;
 
 
 
@@ -186,7 +187,16 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
         let user_agent_val =  http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
         response.headers.push((String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string()));
         response.body = user_agent_val.unwrap().1.to_string();
-    } else {
+    } else if path_sections[1] == "files" {
+        if !Path::new(path_sections[2]).exists() {
+            response.status = 404;
+        }
+        let file_contents = std::fs::read_to_string(path_sections[2])?;
+        response.headers.push((String::from("Content-Type"), String::from("application/octet-stream")));
+        response.headers.push((String::from("Content-Length"), file_contents.len().to_string()));
+        response.body = file_contents;
+    }
+    else {
         response.status = 404;
     }
 
