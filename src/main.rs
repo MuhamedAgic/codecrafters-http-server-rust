@@ -187,6 +187,7 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
         response.headers.insert(String::from("Content-Type"), String::from("text/plain"));
         response.headers.insert(String::from("Content-Length"), path_sections.get(2).unwrap().len().to_string());
         response.body = path_sections.get(2).unwrap().as_bytes().to_vec();
+        response.status = 200;
     } else if path_sections[1] == "files" {
         let args: Vec<String> = env::args().collect();
         if !Path::join(args[2].as_ref(), path_sections[2]).exists() {
@@ -196,6 +197,7 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
             response.headers.insert(String::from("Content-Type"), String::from("application/octet-stream"));
             response.headers.insert(String::from("Content-Length"), file_contents.len().to_string());
             response.body = file_contents.as_bytes().to_vec();
+            response.status = 200;
         }
     } else {
         response.status = 404;
@@ -206,12 +208,14 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
         let user_agent_val = http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
         response.headers.insert(String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string());
         response.body = user_agent_val.unwrap().1.as_bytes().to_vec();
+        response.status = 200;
     }
     
     if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("Accept-Encoding")) {
         let encoding = http_request.as_ref().unwrap().headers.get("Accept-Encoding").unwrap();
         if encoding.eq_ignore_ascii_case("gzip") {
             response.headers.insert(String::from("Content-Encoding"), encoding.to_string());
+            response.status = 200;
         }
     } 
     Ok(response)
