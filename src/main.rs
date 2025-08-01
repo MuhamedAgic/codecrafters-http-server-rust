@@ -98,7 +98,7 @@ impl std::fmt::Display for HttpRequest {
         for h in self.headers.iter() {
             write!(f, "    {}: {}\r\n", h.0, h.1)?;
         }
-        write!(f, "Body \r\n")?;
+        write!(f, "Body: \r\n")?;
         write!(f, "{:?} \r\n", self.body)?;
         Ok(())
     }
@@ -109,16 +109,16 @@ struct HttpResponse {
     protocol: String,
     protocol_version: String,
     status: u16,
-    headers: Vec<(String, String)>,
-    body: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
 }
 
 impl HttpResponse {
     fn new(protocol: String,
            protocol_version: String,
            status: u16,
-           headers: Vec<(String, String)>,
-           body: String) -> Self {
+           headers: HashMap<String, String>,
+           body: Vec<u8>) -> Self {
         Self {protocol, protocol_version, status, headers, body}
     }
     fn str(&self) -> String {
@@ -134,7 +134,7 @@ impl HttpResponse {
             headers.push_str(&format!("{}: {}\r\n", key, value));
         }
         headers.push_str("\r\n");
-        String::from(status_line + &headers + &self.body + &String::from("\r\n"))
+        String::from(status_line + &headers + &String::from_utf8(self.body.clone()).unwrap_or(String::from("")) + &String::from("\r\n"))
     }
 
     fn status_to_str(&self) -> String {
@@ -165,7 +165,7 @@ impl std::fmt::Display for HttpResponse {
             write!(f, "    {}: {}\r\n", h.0, h.1)?;
         }
         write!(f, "Body \r\n")?;
-        write!(f, "{} \r\n", self.body)?;
+        write!(f, "{} \r\n", String::from_utf8(self.body.clone()).unwrap_or(String::from("Could not unwrap body")))?;
         Ok(())
     }
 }
@@ -180,8 +180,8 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
         "HTTP".to_string(),
         "1.1".to_string(),
         200,
-        Vec::new(),
-        "".to_string()
+        HashMap::new(),
+        Vec::new()
     );
 
     // first line example: GET / HTTP/1.1
@@ -189,23 +189,23 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
     if http_request.as_ref().unwrap().method == "GET" {
         if http_request.as_ref().unwrap().path == "/" {}
         else if path_sections.len() >= 3 && path_sections[1] == "echo" {
-                response.headers.push((String::from("Content-Type"), String::from("text/plain")));
-                response.headers.push((String::from("Content-Length"), path_sections.get(2).unwrap().len().to_string()));
-                response.body = path_sections.get(2).unwrap().to_string();
+                response.headers.insert(String::from("Content-Type"), String::from("text/plain"));
+                response.headers.insert(String::from("Content-Length"), path_sections.get(2).unwrap().len().to_string());
+                response.body = path_sections.get(2).unwrap().as_bytes().to_vec();
         } else if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("User-Agent")) {
-            response.headers.push((String::from("Content-Type"), String::from("text/plain")));
+            response.headers.insert(String::from("Content-Type"), String::from("text/plain"));
             let user_agent_val =  http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
-            response.headers.push((String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string()));
-            response.body = user_agent_val.unwrap().1.to_string();
+            response.headers.insert(String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string());
+            response.body = user_agent_val.unwrap().1.as_bytes().to_vec();
         } else if path_sections[1] == "files" {
             let args: Vec<String> = env::args().collect();
             if !Path::join(args[2].as_ref(), path_sections[2]).exists() {
                 response.status = 404;
             } else {
                 let file_contents = std::fs::read_to_string(Path::join(args[2].as_ref(), path_sections[2]))?;
-                response.headers.push((String::from("Content-Type"), String::from("application/octet-stream")));
-                response.headers.push((String::from("Content-Length"), file_contents.len().to_string()));
-                response.body = file_contents;
+                response.headers.insert(String::from("Content-Type"), String::from("application/octet-stream"));
+                response.headers.insert(String::from("Content-Length"), file_contents.len().to_string());
+                response.body = file_contents.as_bytes().to_vec();
             }
         } else {
             response.status = 404;
