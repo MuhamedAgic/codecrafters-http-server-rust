@@ -208,7 +208,7 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
         response.body = user_agent_val.unwrap().1.as_bytes().to_vec();
     }
     
-    if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("Content-Encoding")) {
+    if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("Accept-Encoding")) {
         let encoding = http_request.as_ref().unwrap().headers.get("Content-Encoding").unwrap();
         if encoding.eq_ignore_ascii_case("gzip") {
             response.headers.insert(String::from("Content-Encoding"), encoding.to_string());
