@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::env;
+use std::fs::File;
 #[allow(unused_imports)]
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -13,8 +15,8 @@ struct HttpRequest {
     path: String,
     protocol: String,
     protocol_version: String,
-    headers: Vec<(String, String)>,
-    body: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
 }
 
 impl HttpRequest {
@@ -22,63 +24,68 @@ impl HttpRequest {
            path: String,
            protocol: String,
            protocol_version: String,
-           headers: Vec<(String, String)>,
-           body: String) -> Self {
+           headers: HashMap<String, String>,
+           body: Vec<u8>) -> Self {
         Self { method, path, protocol, protocol_version, headers, body }
     }
 
-    fn from_stream(stream: &TcpStream) -> std::io::Result<Self> {
-        let buf_reader = BufReader::new(stream);
-        let http_request_lines: Vec<String> = buf_reader
-            .lines()
-            .filter_map(|line| line.ok())
-            .take_while(|line| !line.is_empty())
-            .collect();
+    fn from_stream(mut stream: &TcpStream) -> std::io::Result<Self> {
+        let mut buf_reader = BufReader::new(stream);
 
-        if http_request_lines.is_empty() {
-            return Err(std::io::Error::new(std::io::ErrorKind::Other, "Empty http request"));
+        // Step 1: Read headers until empty line (\r\n)
+        let mut headers_raw = Vec::new();
+
+        loop {
+            let mut line = String::new();
+            let bytes_read = buf_reader.read_line(&mut line)?;
+            if bytes_read == 0 {
+                // connection closed / EOF
+                break;
+            }
+            // Line endings might be "\r\n" or "\n"
+            if line == "\r\n" || line == "\n" {
+                break;
+            }
+            headers_raw.push(line);
         }
 
-        let http_request_line_parts: Vec<String> = http_request_lines
-            .iter()
-            .next()
-            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "Missing HTTP request line"))?
-            .split_whitespace()
-            .map(|s| s.to_string())
-            .collect();
+        if headers_raw.is_empty() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "No HTTP request received"));
+        }
 
-        let method = http_request_line_parts.first().unwrap().to_string();
-        let path = http_request_line_parts[1].to_string();
-        let protocol_and_version = http_request_line_parts[2].to_string();
-        let (protocol, version) = protocol_and_version
-            .split_once('/')
-            .unwrap();
+        // Parse request line: METHOD PATH HTTP/VERSION
+        let request_line = &headers_raw[0];
+        let mut parts = request_line.trim_end().splitn(3, ' ');
+        let method = parts.next().unwrap_or("").to_string();
+        let path = parts.next().unwrap_or("").to_string();
+        let proto_version = parts.next().unwrap_or("").to_string();
+        let (protocol, protocol_version) = proto_version.split_once('/').unwrap_or(("", ""));
 
-        // todo body niet meenemen
-        let headers_line: Vec<String> = http_request_lines[1..http_request_lines.len()]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        // Parse headers
+        let mut headers = HashMap::new();
+        for line in &headers_raw[1..] {
+            if let Some((k, v)) = line.split_once(':') {
+                headers.insert(k.trim().to_string(), v.trim().to_string());
+            }
+        }
 
-        let mut collected_headers: Vec<(String, String)> = Vec::new();
-        collected_headers = headers_line
-            .iter()
-            .filter_map(|header| {
-                if header.is_empty() {
-                    return None;
-                }
-                let (first_part, second_part) = header.split_once(':').unwrap();
-                Some((first_part.trim().to_string(), second_part.trim().to_string()))
-            })
-            .collect();
+        // Step 2: Read body if Content-Length present
+        let content_length = headers.get("Content-Length")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0);
+
+        let mut body = vec![0u8; content_length];
+        if content_length > 0 {
+            buf_reader.read_exact(&mut body)?;
+        }
 
         Ok(Self {
-            method: method,
-            path: path,
+            method,
+            path,
             protocol: protocol.to_string(),
-            protocol_version: version.to_string(),
-            headers: collected_headers,
-            body: "".to_string()
+            protocol_version: protocol_version.to_string(),
+            headers,
+            body,
         })
     }
 }
@@ -92,7 +99,7 @@ impl std::fmt::Display for HttpRequest {
             write!(f, "    {}: {}\r\n", h.0, h.1)?;
         }
         write!(f, "Body \r\n")?;
-        write!(f, "{} \r\n", self.body)?;
+        write!(f, "{:?} \r\n", self.body)?;
         Ok(())
     }
 }
@@ -178,28 +185,48 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
 
     // first line example: GET / HTTP/1.1
     let path_sections = http_request.as_ref().unwrap().path.split('/').collect::<Vec<&str>>();
-    if http_request.as_ref().unwrap().path == "/" {}
-    else if path_sections.len() >= 3 && path_sections[1] == "echo" {
+    if http_request.as_ref().unwrap().method == "GET" {
+        if http_request.as_ref().unwrap().path == "/" {}
+        else if path_sections.len() >= 3 && path_sections[1] == "echo" {
+                response.headers.push((String::from("Content-Type"), String::from("text/plain")));
+                response.headers.push((String::from("Content-Length"), path_sections.get(2).unwrap().len().to_string()));
+                response.body = path_sections.get(2).unwrap().to_string();
+        } else if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("User-Agent")) {
             response.headers.push((String::from("Content-Type"), String::from("text/plain")));
-            response.headers.push((String::from("Content-Length"), path_sections.get(2).unwrap().len().to_string()));
-            response.body = path_sections.get(2).unwrap().to_string();
-    } else if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("User-Agent")) {
-        response.headers.push((String::from("Content-Type"), String::from("text/plain")));
-        let user_agent_val =  http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
-        response.headers.push((String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string()));
-        response.body = user_agent_val.unwrap().1.to_string();
-    } else if path_sections[1] == "files" {
-        let args: Vec<String> = env::args().collect();
-        if !Path::join(args[2].as_ref(), path_sections[2]).exists() {
-            response.status = 404;
+            let user_agent_val =  http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
+            response.headers.push((String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string()));
+            response.body = user_agent_val.unwrap().1.to_string();
+        } else if path_sections[1] == "files" {
+            let args: Vec<String> = env::args().collect();
+            if !Path::join(args[2].as_ref(), path_sections[2]).exists() {
+                response.status = 404;
+            } else {
+                let file_contents = std::fs::read_to_string(Path::join(args[2].as_ref(), path_sections[2]))?;
+                response.headers.push((String::from("Content-Type"), String::from("application/octet-stream")));
+                response.headers.push((String::from("Content-Length"), file_contents.len().to_string()));
+                response.body = file_contents;
+            }
         } else {
-            let file_contents = std::fs::read_to_string(Path::join(args[2].as_ref(), path_sections[2]))?;
-            response.headers.push((String::from("Content-Type"), String::from("application/octet-stream")));
-            response.headers.push((String::from("Content-Length"), file_contents.len().to_string()));
-            response.body = file_contents;
+            response.status = 404;
         }
-    } else {
-        response.status = 404;
+        
+    } else if http_request.as_ref().unwrap().method == "POST" {
+        if path_sections[1] == "files" {
+            let args: Vec<String> = env::args().collect();
+            println!("Args: {:?}", args.clone());
+            if !Path::new(&args[2]).exists() { // misschien maken als die niet bestaat
+                std::fs::create_dir_all(&args[2])?;
+                println!("Created directory: {:?}", Path::join(args[2].as_ref(), path_sections[2]));
+            } 
+            let file_contents = http_request.as_ref().unwrap().body.clone();
+            let target_file = Path::join(args[2].as_ref(), path_sections[2]).as_path().display().to_string();
+            println!("Writing file contents {:?} to file {}", file_contents.clone(), target_file);
+            let mut file = File::create(args[2].to_string())?;
+            file.write_all(file_contents.as_ref())?;
+            if Path::join(args[2].as_ref(), path_sections[2]).exists() {
+                response.status = 201;
+            }
+        }
     }
 
     Ok(response)
