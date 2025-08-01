@@ -140,6 +140,7 @@ impl HttpResponse {
     fn status_to_str(&self) -> String {
         match self.status {
             200 => String::from("OK"),
+            201 => String::from("Created"),
             400 => String::from("Bad Request"),
             401 => String::from("Unauthorized"),
             403 => String::from("Forbidden"),
