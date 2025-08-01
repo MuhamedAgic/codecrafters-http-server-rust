@@ -214,18 +214,16 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
         if path_sections[1] == "files" {
             let args: Vec<String> = env::args().collect();
             println!("Args: {:?}", args.clone());
-            if !Path::new(path_sections[2]).exists() { // misschien maken als die niet bestaat
-                std::fs::create_dir_all(path_sections[2])?;
-                println!("Created directory: {:?}", Path::join(args[2].as_ref(), path_sections[2]));
+            if !Path::new(&args[2]).exists() { // misschien maken als die niet bestaat
+                std::fs::create_dir_all(&args[2])?;
+                println!("Created directory: {}", args[2]);
             }
             let file_contents = http_request.as_ref().unwrap().body.clone();
             let target_file = Path::join(args[2].as_ref(), path_sections[2]).as_path().display().to_string();
             println!("Writing file contents {:?} to file {}", file_contents.clone(), target_file);
-            let mut file = File::create(args[2].to_string())?;
+            let mut file = File::create(target_file)?;
             file.write_all(file_contents.as_ref())?;
-            if Path::join(args[2].as_ref(), path_sections[2]).exists() {
-                response.status = 201;
-            }
+            response.status = 201;
         }
     }
 
