@@ -200,6 +200,10 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
         http_request.as_ref().unwrap().close_connection
     );
     
+    if (http_request.as_ref().unwrap().close_connection) {
+        response.headers.insert(String::from("Connection"), String::from("close"));
+    }
+    
     let path_sections = http_request.as_ref().unwrap().path.split('/').collect::<Vec<&str>>();
     if http_request.as_ref().unwrap().path == "/" {}
     else if path_sections.len() >= 3 && path_sections[1] == "echo" {
