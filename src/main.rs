@@ -2,12 +2,12 @@ use std::collections::HashMap;
 use std::env;
 use std::fs::File;
 #[allow(unused_imports)]
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::net::TcpStream;
 use std::path::Path;
-
-
+use flate2::write::{GzEncoder, GzDecoder};
+use flate2::Compression;
 
 #[derive(Debug)]
 struct HttpRequest {
@@ -170,6 +170,14 @@ impl std::fmt::Display for HttpResponse {
     }
 }
 
+
+fn compress_string(input: String) -> io::Result<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(input.as_bytes())?;
+    encoder.finish()
+}
+
+
 fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<HttpResponse> {
     
     let mut response = HttpResponse::new(
@@ -216,19 +224,25 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
         if encoding.contains(',') {
             let encodings = encoding
                 .split(',')
-                .collect::<Vec<&str>>()
-                .iter()
-                .map(|e| e.trim())
+                .map(|s| s.trim())
                 .collect::<Vec<&str>>();
             println!("Encodings: {:?}", encodings);
             if encodings.contains(&"gzip") {
                 response.headers.insert(String::from("Content-Encoding"), String::from("gzip"));
+                let body = http_request.as_ref().unwrap().body.clone();
+                let compressed_body = compress_string(String::from_utf8(body).unwrap())?;
+                response.body = compressed_body.clone();
+                response.headers.insert(String::from("Content-Length"), compressed_body.len().to_string());
             }
             response.headers.insert(String::from("Content-Type"), String::from("text/plain"));
             response.status = 200;
         }
         if encoding.eq_ignore_ascii_case("gzip") {
             response.headers.insert(String::from("Content-Encoding"), encoding.to_string());
+            let body = http_request.as_ref().unwrap().body.clone();
+            let compressed_body = compress_string(String::from_utf8(body).unwrap())?;
+            response.body = compressed_body.clone();
+            response.headers.insert(String::from("Content-Length"), compressed_body.len().to_string());
             response.status = 200;
         }
     } 
