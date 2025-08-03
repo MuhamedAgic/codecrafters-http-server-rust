@@ -6,6 +6,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::net::TcpStream;
 use std::path::Path;
+use std::sync::Arc;
 use flate2::write::{GzEncoder, GzDecoder};
 use flate2::Compression;
 
@@ -17,6 +18,7 @@ struct HttpRequest {
     protocol_version: String,
     headers: HashMap<String, String>,
     body: Vec<u8>,
+    close_connection: bool,
 }
 
 impl HttpRequest {
@@ -25,8 +27,9 @@ impl HttpRequest {
            protocol: String,
            protocol_version: String,
            headers: HashMap<String, String>,
-           body: Vec<u8>) -> Self {
-        Self { method, path, protocol, protocol_version, headers, body }
+           body: Vec<u8>,
+           close_connection: bool) -> Self {
+        Self { method, path, protocol, protocol_version, headers, body, close_connection }
     }
 
     fn from_stream(mut stream: &TcpStream) -> std::io::Result<Self> {
@@ -78,14 +81,20 @@ impl HttpRequest {
         if content_length > 0 {
             buf_reader.read_exact(&mut body)?;
         }
+        
+        let close_connection = headers
+            .iter()
+            .find(|(k, v)| k == &"Connection" && v == &"close" )
+            .is_some();
 
         Ok(Self {
-            method,
-            path,
+            method: method,
+            path: path,
             protocol: protocol.to_string(),
             protocol_version: protocol_version.to_string(),
-            headers,
-            body,
+            headers: headers,
+            body: body,
+            close_connection: close_connection
         })
     }
 }
@@ -111,6 +120,7 @@ struct HttpResponse {
     status: u16,
     headers: HashMap<String, String>,
     body: Vec<u8>,
+    close_connection: bool,
 }
 
 impl HttpResponse {
@@ -118,8 +128,9 @@ impl HttpResponse {
            protocol_version: String,
            status: u16,
            headers: HashMap<String, String>,
-           body: Vec<u8>) -> Self {
-        Self {protocol, protocol_version, status, headers, body}
+           body: Vec<u8>,
+           close_connection: bool) -> Self {
+        Self {protocol, protocol_version, status, headers, body, close_connection}
     }
     fn str(&self) -> String {
         let status_line = String::from(
@@ -185,7 +196,8 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
         "1.1".to_string(),
         200,
         HashMap::new(),
-        Vec::new()
+        Vec::new(),
+        http_request.as_ref().unwrap().close_connection
     );
     
     let path_sections = http_request.as_ref().unwrap().path.split('/').collect::<Vec<&str>>();
@@ -219,8 +231,6 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
         }
     }
 
-
-
     if let Some(accept_encoding) = http_request.as_ref().unwrap()
         .headers.iter()
         .find_map(|(k, v)| if k.eq_ignore_ascii_case("Accept-Encoding") { Some(v) } else { None })
@@ -247,7 +257,8 @@ fn handle_post(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<H
         "1.1".to_string(),
         200,
         HashMap::new(),
-        Vec::new()
+        Vec::new(),
+        http_request.as_ref().unwrap().close_connection
     );
 
     let path_sections = http_request.as_ref().unwrap().path.split('/').collect::<Vec<&str>>();
@@ -284,12 +295,16 @@ fn get_response(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<
 }
 
 
-fn handle_connection(stream: &mut TcpStream) {
+fn handle_connection(stream: &mut TcpStream) -> std::io::Result<HttpResponse> {
     let http_request = HttpRequest::from_stream(stream);
     println!("Received request: \n\n {:?}", http_request);
 
     let response = get_response(&http_request);
     println!("Sending response: \n\n {:?}", response);
+    
+    if response.is_err() {
+        return Err(std::io::Error::new(std::io::ErrorKind::Other, "HTTP Error"));
+    }
     
     let response = response.unwrap();
 
@@ -309,14 +324,16 @@ fn handle_connection(stream: &mut TcpStream) {
     // Write headers
     if let Err(e) = stream.write_all(header_str.as_bytes()) {
         eprintln!("Failed to write headers: {}", e);
-        return;
+        return Err(std::io::Error::new(std::io::ErrorKind::Other, "Failed to write headers"));
     }
 
     // Write raw body bytes (no conversion to String)
     if let Err(e) = stream.write_all(&response.body) {
         eprintln!("Failed to write body: {}", e);
-        return;
+        return Err(std::io::Error::new(std::io::ErrorKind::Other, "Failed to write body"));
     }
+    
+    Ok(response)
 }
 
 
@@ -331,7 +348,15 @@ fn main() {
         match stream {
             Ok(mut _stream) => {
                 println!("accepted new connection");
-                std::thread::spawn(move || handle_connection(&mut _stream));
+                std::thread::spawn(move || {
+                    let mut thread_local_keep_alive = true;
+                    while thread_local_keep_alive { 
+                        let response = handle_connection(&mut _stream);
+                        if response.is_err() || response.unwrap().close_connection == true {
+                           thread_local_keep_alive = false;
+                       } 
+                    }
+                });
             }
             Err(e) => {
                 println!("error: {}", e);
