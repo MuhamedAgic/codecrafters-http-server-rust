@@ -171,9 +171,9 @@ impl std::fmt::Display for HttpResponse {
 }
 
 
-fn compress_string(input: String) -> io::Result<Vec<u8>> {
+fn compress(input: &[u8]) -> io::Result<Vec<u8>> {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(input.as_bytes())?;
+    encoder.write_all(input)?;
     encoder.finish()
 }
 
@@ -189,7 +189,6 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
     );
     
     let path_sections = http_request.as_ref().unwrap().path.split('/').collect::<Vec<&str>>();
-    
     if http_request.as_ref().unwrap().path == "/" {}
     else if path_sections.len() >= 3 && path_sections[1] == "echo" {
         response.headers.insert(String::from("Content-Type"), String::from("text/plain"));
@@ -208,44 +207,36 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
             response.status = 200;
         }
     } else {
-        response.status = 404;
+        if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("User-Agent")) {
+            response.headers.insert(String::from("Content-Type"), String::from("text/plain"));
+            let user_agent_val = http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
+            response.headers.insert(String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string());
+            response.body = user_agent_val.unwrap().1.as_bytes().to_vec();
+            response.status = 200;
+        }
+        else {
+            response.status = 404;
+        }
     }
 
-    if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("User-Agent")) {
-        response.headers.insert(String::from("Content-Type"), String::from("text/plain"));
-        let user_agent_val = http_request.as_ref().unwrap().headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("User-Agent"));
-        response.headers.insert(String::from("Content-Length"), user_agent_val.unwrap().1.len().to_string());
-        response.body = user_agent_val.unwrap().1.as_bytes().to_vec();
+
+
+    if let Some(accept_encoding) = http_request.as_ref().unwrap()
+        .headers.iter()
+        .find_map(|(k, v)| if k.eq_ignore_ascii_case("Accept-Encoding") { Some(v) } else { None })
+    {
+        let encodings: Vec<_> = accept_encoding.split(',').map(|s| s.trim()).collect();
+        
+        if encodings.iter().any(|&e| e.eq_ignore_ascii_case("gzip")) {
+            let uncompressed_body = response.body.clone();
+            let compressed_body = compress(&*uncompressed_body)?;
+            response.body = compressed_body;
+            response.headers.insert("Content-Encoding".to_string(), "gzip".to_string());
+            response.headers.insert("Content-Length".to_string(), response.body.len().to_string());
+        }
+        response.headers.entry("Content-Type".to_string()).or_insert("text/plain".to_string());
         response.status = 200;
     }
-    
-    if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("Accept-Encoding")) {
-        let encoding = http_request.as_ref().unwrap().headers.get("Accept-Encoding").unwrap();
-        if encoding.contains(',') {
-            let encodings = encoding
-                .split(',')
-                .map(|s| s.trim())
-                .collect::<Vec<&str>>();
-            println!("Encodings: {:?}", encodings);
-            if encodings.contains(&"gzip") {
-                response.headers.insert(String::from("Content-Encoding"), String::from("gzip"));
-                let body = http_request.as_ref().unwrap().body.clone();
-                let compressed_body = compress_string(String::from_utf8(body).unwrap())?;
-                response.body = compressed_body.clone();
-                response.headers.insert(String::from("Content-Length"), compressed_body.len().to_string());
-            }
-            response.headers.insert(String::from("Content-Type"), String::from("text/plain"));
-            response.status = 200;
-        }
-        if encoding.eq_ignore_ascii_case("gzip") {
-            response.headers.insert(String::from("Content-Encoding"), encoding.to_string());
-            let body = http_request.as_ref().unwrap().body.clone();
-            let compressed_body = compress_string(String::from_utf8(body).unwrap())?;
-            response.body = compressed_body.clone();
-            response.headers.insert(String::from("Content-Length"), compressed_body.len().to_string());
-            response.status = 200;
-        }
-    } 
     Ok(response)
 }
 
@@ -299,7 +290,33 @@ fn handle_connection(stream: &mut TcpStream) {
 
     let response = get_response(&http_request);
     println!("Sending response: \n\n {:?}", response);
-    stream.write_all(response.unwrap().str().as_bytes()).unwrap();
+    
+    let response = response.unwrap();
+
+    // Build status line and headers string
+    let mut header_str = format!("{}/{} {} {}\r\n",
+                                 response.protocol,
+                                 response.protocol_version,
+                                 response.status,
+                                 response.status_to_str(),
+    );
+
+    for (key, value) in &response.headers {
+        header_str.push_str(&format!("{}: {}\r\n", key, value));
+    }
+    header_str.push_str("\r\n"); // end headers
+
+    // Write headers
+    if let Err(e) = stream.write_all(header_str.as_bytes()) {
+        eprintln!("Failed to write headers: {}", e);
+        return;
+    }
+
+    // Write raw body bytes (no conversion to String)
+    if let Err(e) = stream.write_all(&response.body) {
+        eprintln!("Failed to write body: {}", e);
+        return;
+    }
 }
 
 
