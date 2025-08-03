@@ -214,7 +214,13 @@ fn handle_get(http_request: &std::io::Result<HttpRequest>) -> std::io::Result<Ht
     if http_request.as_ref().unwrap().headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("Accept-Encoding")) {
         let encoding = http_request.as_ref().unwrap().headers.get("Accept-Encoding").unwrap();
         if encoding.contains(',') {
-            let encodings = encoding.split(',').collect::<Vec<&str>>();
+            let encodings = encoding
+                .split(',')
+                .collect::<Vec<&str>>()
+                .iter()
+                .map(|e| e.trim())
+                .collect::<Vec<&str>>();
+            println!("Encodings: {:?}", encodings);
             if encodings.contains(&"gzip") {
                 response.headers.insert(String::from("Content-Encoding"), String::from("gzip"));
             }
